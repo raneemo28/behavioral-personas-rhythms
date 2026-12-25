@@ -17,6 +17,7 @@ data_project/
 ├── data/            # raw datasets (zips + extracted folders)
 ├── EDA/             # raw EDA notebooks, one per dataset
 ├── preperation/     # data preparation notebooks
+├── mining/          # persona finding notebooks
 ├── figures/         # generated EDA figures (raw_<dataset>/)
 ├── requirements.txt
 └── README.md
@@ -48,6 +49,7 @@ jupyter notebook EDA/
 - `EDA/Raw_EDA_Kaggle_Fitbit.ipynb` - Kaggle Fitbit raw EDA
 - `EDA/Raw_EDA_PMData.ipynb` - PMData raw EDA
 - `preperation/Preparation.ipynb` - data preparation and cleaning
+- `mining/Personas.ipynb` - persona finding
 
 ## Generated Figures
 
