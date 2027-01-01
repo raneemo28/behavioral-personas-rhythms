@@ -59,15 +59,16 @@ Run from the project root so the `data/` paths resolve. Run preparation before p
 - `EDA/Raw_EDA_PMData.ipynb` - PMData raw EDA
 - `preperation/Preparation.ipynb` - builds `daily_common.csv`, `users.csv`, `user_features.csv`, eligibility flags (`elig_persona`, `elig_persona_10`, `elig_persona_21`), and data-quality checks
 - `mining/Personas.ipynb` - RQ1 persona discovery and validation
+- `mining/Adherence_Rhythms.ipynb` - adherence-rhythm analysis on LifeSnaps only (needs `daily_common.csv` and `statsmodels`)
 
 ### `mining/Personas.ipynb` pipeline
 
 1. **Load and prepare** - reads `data/processed/common_schema/user_features.csv`, filters to the fitting eligibility flag, median-imputes missing features, drops correlated features above `CORR_LIMIT`, and learns imputation/scaling on the fitting data only.
-2. **Is there cluster structure?** - compares observed silhouette with a Gaussian null (100 draws) and adds a gap statistic against uniform references.
+2. **Is there cluster structure?** - compares observed silhouette with a Gaussian null using 1,000 draws per k across four values of k (2-5); the k=2 result does not survive a simple multiple-comparison correction. Adds a gap statistic against uniform references, with the caveat that structureless data also gives positive gaps.
 3. **Compare algorithms and choose k** - bootstrap ARI with `n_init=50`, seed ARI with `n_init=1` (initialization sensitivity only), Calinski-Harabasz, Davies-Bouldin, smallest-cluster size, k-means vs GMM ARI, GMM BIC, GMM covariance shapes (diag/full/tied/spherical), Ward agglomerative, RBF spectral, and PCA/factor-analysis inputs fed to a GMM.
 4. **HDBSCAN** - 7D result plus 2D/3D PCA projections, kNN distance plots, and a sweep of `min_cluster_size` 3-6 with `eom`/`leaf`.
-5. **Persona profiles and names** - raw medians with z-scores in parentheses, a z-score heatmap, and a PCA scatter.
-6. **Cross-dataset transfer** - forward assignment of Kaggle/PMData users to LifeSnaps centroids, distance-to-nearest-centroid, GMM posterior probabilities, and a reverse fit with matched-centroid distances.
+5. **Persona profiles and names** - short manual P1..PK names (replace after reading profiles), raw medians with means shown next to them and z-scores in parentheses, a z-score heatmap, and a PCA scatter.
+6. **Cross-dataset transfer** - forward assignment of Kaggle/PMData users to LifeSnaps centroids, distance-to-nearest-centroid, a diag GMM initialized from the k-means centroids with an ARI check against k-means, and a reverse fit with matched-centroid distances.
 7. **Sensitivity** - eligibility thresholds, leave-one-feature-out, excluding imputed-gap users, preprocessing variants (robust, quantile, log1p, winsorized, robust+winsor+log), feature variants (drop activity measures, composite activity, PCA-2/3, extra coverage/consistency/bedtime features), and pooled domain-normalized fits across all datasets.
 8. **Reporting and framing** - states the null-test-first interpretation and the descriptive-segments caveat.
 9. **Export** - writes labels, selection, null test, sensitivity, covariance, algorithm, latent-factor, and HDBSCAN tables plus `centroids.json`.
@@ -95,12 +96,26 @@ Figures include `correlations.png`, `persona_profiles.png`, `pca_personas.png`, 
 
 Diagnostic snapshot recorded in `ml_engineering_improvement_plan.md` (base pipeline; rerun the notebook to refresh):
 
-- Null test at k = 3, 4, 5: p = 0.109, 0.525, 0.297 - no evidence against a single Gaussian.
-- k = 2 clears the null (silhouette 0.274 vs null 95th 0.255, p = 0.020), but bootstrap ARI p10 drops to 0.067, so it is not stable.
+- Null test at k = 3, 4, 5: p ≈ 0.09, 0.50, 0.30 - no evidence against a single Gaussian. k = 2 clears the old 100-draw test, but the 1,000-draw result does not survive a simple multiple-comparison correction and its bootstrap ARI p10 drops to 0.067.
 - k-means vs GMM ARI is 0.314 at k = 3; diagonal GMM BIC is 1129.329 at k = 3.
 - HDBSCAN assigns 0/58 LifeSnaps users in 7D.
 
 Because the null test is not significant, report the personas as **operational/descriptive segments**, not natural biological or behavioral types. P1..PK are convenience labels. The plan's fixes add robustness checks (preprocessing and feature variants, pooled fits, GMM covariance shapes, Ward/spectral alternatives, PCA/factor-analysis inputs, HDBSCAN sweeps, gap/CH indices, and soft posterior/distance reporting) to test whether stronger structure exists. A higher silhouette alone is not evidence of natural groups; if separation remains weak, present descriptive segments and avoid coaching rules or causal claims.
+
+## Findings
+
+### RQ1 personas (`mining/Personas.ipynb`)
+
+- On 58 eligible LifeSnaps users with 7 features, k=3 is the chosen solution by stability, but the Gaussian null is not significant (p ≈ 0.09) and the solution is weakly stable (bootstrap ARI 0.55; k-means vs GMM ARI 0.31). HDBSCAN assigns 0/58 users in 7D.
+- The personas are therefore **descriptive segments**, not natural behavioral types. They summarize the sample and should not be used for coaching or causal claims.
+- The three LifeSnaps segments differ mainly in mean steps/active minutes and weekend activity, but transfers to the other sources are weak (forward-vs-reverse ARI 0.15).
+
+### Adherence rhythms (`mining/Adherence_Rhythms.ipynb`)
+
+- 64 users and 3,334 scored days (weeks 2-14). Adherence is highest on Saturday (56%) and lowest on Wednesday (43%); the weekday effect is significant (p = 0.0094), with a per-week decline of about -0.91 points (p = 0.104). In a fixed cohort through week 8 the decline is -1.15 points (p = 0.047).
+- The only within-person factor that survives Holm correction is hitting the baseline yesterday (effect 0.077, p = 0.0072). Sleep hours, stress and mood associations are not significant after correction.
+- 65 users are still tracking after the baseline; 13 have a long gap. A Cox model is inconclusive because only 10 events occur.
+- Segment differences are exploratory: the segment-by-weekend interaction has p = 0.019, while the segment-by-week trend has p = 0.106. These are associations, not causal effects.
 
 ## Requirements
 
@@ -110,8 +125,9 @@ See `requirements.txt`:
 - pandas
 - matplotlib
 - seaborn
-- scikit-learn (HDBSCAN is included from 1.3 onward)
+- scikit-learn>=1.3 (HDBSCAN is included from 1.3 onward)
 - scipy
+- statsmodels
 - ipykernel
 - nbformat
 - nbconvert
@@ -132,6 +148,7 @@ Or execute headlessly:
 ```bash
 jupyter nbconvert --to notebook --execute preperation/Preparation.ipynb
 jupyter nbconvert --to notebook --execute mining/Personas.ipynb
+jupyter nbconvert --to notebook --execute mining/Adherence_Rhythms.ipynb
 ```
 
 ## Generated Figures
